@@ -1,5 +1,6 @@
 #include "content_files.h"
 #include "guest_memory.h"
+#include "durable_file.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -70,6 +71,7 @@ struct ContentFiles::File {
     std::fstream stream;
     uint64_t position = 0;
     bool delete_on_close = false;
+    bool written = false;  // anything written since it was opened
 };
 
 ContentFiles::ContentFiles(GuestMemory& memory, fs::path root) : memory_(memory), root_(std::move(root)) {}
@@ -335,6 +337,7 @@ uint32_t ContentFiles::write(uint32_t handle, uint32_t io_output, uint32_t buffe
     f->stream.seekp(std::streamoff(offset));
     f->stream.write(bytes.data(), length);
     f->stream.flush();
+    f->written = true;
     if (!f->stream) {
         complete(io_output, status_disk_full, 0);
         return status_disk_full;
@@ -425,6 +428,7 @@ uint32_t ContentFiles::set_information(uint32_t handle, uint32_t io_output, uint
         if (length < 8 || f->directory) return status_invalid_parameter;
         f->stream.flush();
         fs::resize_file(f->path, memory_.load<uint64_t>(input), error);
+        f->written = true;
         if (error) return status_disk_full;
         complete(io_output, status_success, 0);
         return status_success;
@@ -462,10 +466,15 @@ uint32_t ContentFiles::close_handle(uint32_t handle) {
     const auto found = files_.find(handle);
     if (found == files_.end()) return status_invalid_handle;
     File& f = *found->second;
-    if (f.stream.is_open()) f.stream.close();
+    const bool was_open = f.stream.is_open();
+    if (was_open) f.stream.close();
     if (f.delete_on_close) {
         std::error_code error;
         fs::remove(f.path, error);
+    } else if (was_open && f.written) {
+        // A save the game finished with goes to the disk now (durable_file.h).
+        const bool synced = sync_to_disk(f.path) && sync_parent(f.path);
+        std::cerr << "NATIVE_CONTENT_SAVED path=" << f.path.string() << " synced=" << synced << '\n';
     }
     files_.erase(found);
     return status_success;

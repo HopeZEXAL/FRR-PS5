@@ -1,4 +1,5 @@
 #include "achievements.h"
+#include "durable_file.h"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -358,11 +359,15 @@ bool write_unlocked(const fs::path& file, const UnlockedAchievements& unlocked) 
         const std::string text = format_unlocked(unlocked);
         if (!out.write(text.data(), std::streamsize(text.size())) || !out.flush()) return false;
     }
+    // On the disk before it replaces the old list, and the new name after
+    // (durable_file.h): a crash soon after an unlock kept the old list.
+    sync_to_disk(temporary);
     fs::rename(temporary, file, error);
     if (error) {
         fs::remove(temporary, error);
         return false;
     }
+    sync_parent(file);
     return true;
 }
 
@@ -412,8 +417,11 @@ AchievementStore::AchievementStore(fs::path file, std::string player) : file_(st
                 const uint32_t one[] = {id};
                 added |= !add_unlocked(unlocked, one, when).empty();
             }
-            if (added && !write_unlocked(path, unlocked))
-                std::fprintf(stderr, "ACHIEVEMENTS write failed path=%s\n", reinterpret_cast<const char*>(path.u8string().c_str()));
+            if (added) {
+                const bool written = write_unlocked(path, unlocked);
+                std::fprintf(stderr, "ACHIEVEMENTS %s unlocked=%zu path=%s\n", written ? "written" : "write failed",
+                             unlocked.list.size(), reinterpret_cast<const char*>(path.u8string().c_str()));
+            }
             hold.lock();
             state.busy = false;
             state.changed.notify_all();

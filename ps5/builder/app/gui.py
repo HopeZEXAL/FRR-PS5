@@ -72,6 +72,10 @@ class App:
         tk.Checkbutton(root, text='Also prepare the game data (frr-ps5 folder)', variable=self.data, bg=NAVY, fg=TEXT,
                        selectcolor=CARD, activebackground=NAVY, activeforeground=TEXT,
                        font=('Segoe UI', 10)).pack(anchor='w', padx=20)
+        self.fresh = tk.BooleanVar(value=False)
+        tk.Checkbutton(root, text='Start over (ignore an unfinished build in the output folder)', variable=self.fresh,
+                       bg=NAVY, fg=TEXT, selectcolor=CARD, activebackground=NAVY, activeforeground=TEXT,
+                       font=('Segoe UI', 10)).pack(anchor='w', padx=20)
 
         self.build_button = tk.Button(root, text='Build', command=self.start, bg=ORANGE, fg=TEXT,
                                       activebackground=TEAL, relief='flat', font=('Segoe UI', 12, 'bold'),
@@ -108,6 +112,8 @@ class App:
         args = [python_console(), str(HERE / 'build.py'), disc, output]
         if not self.data.get():
             args.append('--skip-data')
+        if self.fresh.get():
+            args.append('--fresh')
         flags = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
         self.process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                         creationflags=flags, cwd=str(HERE))
@@ -140,6 +146,8 @@ class App:
                         self.bar.stop()
                         self.bar.configure(mode='determinate')
                     self.bar['value'] = float(line.split()[1])
+                elif line.startswith('RESUME '):
+                    self.note.configure(text='Carrying on from the last build: finished steps are skipped.')
                 elif line.startswith('DONE '):
                     self.done_minutes = line.split()[1]
                 elif line.strip():
@@ -166,7 +174,8 @@ class App:
         else:
             self.step.configure(text='The build stopped.')
             messagebox.showerror('Builder', f'The build stopped:\n\n{self.last_error}\n\n'
-                                            f'Details are in {output / "frr-build.log"}.')
+                                            f'Details are in {output / "frr-build.log"}.\n\n'
+                                            'Press Build again to carry on from where it stopped.')
 
     def close(self):
         if self.process and messagebox.askyesno('Builder', 'A build is running. Stop it and close?'):

@@ -6,12 +6,16 @@ your own Sonic Free Riders disc image. Nothing from the game is in this
 builder: the game code is recompiled from your disc's default.xex, here, and
 the game data is copied from your disc.
 
-  build.py DISC OUTPUT [--jobs N] [--keep-work]
+  build.py DISC OUTPUT [--jobs N] [--keep-work] [--fresh]
 
 DISC is a .iso (or a folder with the disc's files). OUTPUT gets:
   OUTPUT/PPSA48220/   install it as a homebrew title
   OUTPUT/frr-ps5/     copy it to /data/frr-ps5 on the console
 Progress goes to stdout as "STEP n/8 text" and "PERCENT p" lines.
+
+A build that stops keeps its work folder (OUTPUT/frr-build-work), and the
+next build from the same disc with the same builder carries on from there:
+finished steps are skipped and compiled files kept. --fresh starts over.
 """
 import argparse
 import hashlib
@@ -189,11 +193,24 @@ def compile_code(sources, include, objects, jobs, log):
 
     def one(source):
         out = objects / (source.stem + '.o')
-        result = subprocess.run([clang, *map(str, base), '-c', str(source), '-o', str(out)],
+        # Written under another name and renamed when complete, so a file
+        # left by a stopped build is never taken for a finished one.
+        partial = objects / (source.stem + '.o.part')
+        result = subprocess.run([clang, *map(str, base), '-c', str(source), '-o', str(partial)],
                                 capture_output=True, text=True, **NO_WINDOW)
+        if result.returncode == 0:
+            os.replace(partial, out)
         return source, out, result
 
     outputs = []
+    # Kept from a build that stopped part-way through this step.
+    for source in [s for s in sources if (objects / (s.stem + '.o')).is_file()]:
+        outputs.append(objects / (source.stem + '.o'))
+        sources.remove(source)
+    done = len(outputs)
+    total = done + len(sources)
+    if done:
+        percent(done * 100 / total)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for future in as_completed([pool.submit(one, s) for s in sources]):
             source, out, result = future.result()
@@ -203,7 +220,7 @@ def compile_code(sources, include, objects, jobs, log):
                 raise SystemExit(f'compiling {source.name} failed; see {log}')
             outputs.append(out)
             done += 1
-            percent(done * 100 / len(sources))
+            percent(done * 100 / total)
     return outputs
 
 
@@ -274,6 +291,50 @@ def default_jobs():
         return max(1, cpus // 2)
 
 
+# ---- carrying on after a build that stopped ----
+def builder_fingerprint():
+    """What the builder is made of: a new or changed builder starts over."""
+    digest = hashlib.sha256()
+    for path in sorted(HERE.rglob('*')):
+        if path.is_file() and '__pycache__' not in path.parts:
+            info = path.stat()
+            digest.update(f'{path.relative_to(HERE).as_posix()}\0{info.st_size}\0{int(info.st_mtime)}\n'.encode())
+    return digest.hexdigest()
+
+
+def disc_identity(disc):
+    info = disc.stat()
+    return {'path': str(disc), 'size': info.st_size, 'modified': int(info.st_mtime)}
+
+
+class Progress:
+    """The steps finished so far, in OUTPUT/frr-build-work/progress.json."""
+
+    def __init__(self, work, disc, fresh):
+        self.file = work / 'progress.json'
+        self.expect = {'builder': builder_fingerprint(), 'disc': disc_identity(disc)}
+        self.done = []
+        try:
+            saved = json.loads(self.file.read_text())
+            if not fresh and all(saved.get(k) == v for k, v in self.expect.items()):
+                self.done = list(saved.get('done', []))
+        except (OSError, ValueError):
+            pass
+        self.resuming = bool(self.done)
+
+    def __contains__(self, name):
+        return name in self.done
+
+    def finish(self, name):
+        if name not in self.done:
+            self.done.append(name)
+        self.file.write_text(json.dumps({**self.expect, 'done': self.done}, indent=1))
+
+    def forget(self, *names):
+        self.done = [d for d in self.done if d not in names]
+        self.file.write_text(json.dumps({**self.expect, 'done': self.done}, indent=1))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('disc', type=Path)
@@ -281,16 +342,26 @@ def main():
     parser.add_argument('--jobs', type=int, default=0, help='compilers at once (default: by processors and memory)')
     parser.add_argument('--keep-work', action='store_true')
     parser.add_argument('--skip-data', action='store_true', help='make the title only')
+    parser.add_argument('--fresh', action='store_true', help='start over, even after a build that stopped')
     args = parser.parse_args()
     args.jobs = args.jobs or default_jobs()
     disc, output = args.disc.resolve(), args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     work = output / 'frr-build-work'
-    if work.exists():
+    work.mkdir(exist_ok=True)
+    progress = Progress(work, disc, args.fresh)
+    if not progress.resuming:
         shutil.rmtree(work)
-    work.mkdir()
+        work.mkdir()
     log = output / 'frr-build.log'
-    log.write_text(f'Free Riders Recompiled for PS5 builder, {time.ctime()}, {args.jobs} compilers at once\n')
+    header = (f'Free Riders Recompiled for PS5 builder, {time.ctime()}, {args.jobs} compilers at once'
+              + (f', carrying on (done: {", ".join(progress.done)})' if progress.resuming else '') + '\n')
+    if progress.resuming:
+        with open(log, 'a', encoding='utf-8') as out:
+            out.write('\n' + header)
+        print(f'RESUME {" ".join(progress.done)}', flush=True)
+    else:
+        log.write_text(header)
     started = time.time()
     prep = tool('frr_prep')
 
@@ -301,24 +372,47 @@ def main():
     step(2, 'Preparing the game data')
     data = output / 'frr-ps5'
     if not args.skip_data:
-        if (data / 'game').exists():
-            shutil.rmtree(data / 'game')
-        data.mkdir(exist_ok=True)
-        run_progress([prep, 'install', disc, data / 'game'], log)
+        if 'data' in progress and (data / 'game').is_dir():
+            percent(100)
+        else:
+            progress.forget('data', 'shaders')
+            if (data / 'game').exists():
+                shutil.rmtree(data / 'game')
+            data.mkdir(exist_ok=True)
+            run_progress([prep, 'install', disc, data / 'game'], log)
+            progress.finish('data')
 
     step(3, "Translating the game's shaders")
     if (data / 'game').is_dir():
-        translate_shaders(data / 'game', work / 'shaders', data, log)
+        if 'shaders' in progress and (data / 'shaders.pack').is_file():
+            percent(100)
+        else:
+            shutil.rmtree(work / 'shaders', ignore_errors=True)
+            translate_shaders(data / 'game', work / 'shaders', data, log)
+            progress.finish('shaders')
 
     step(4, 'Recompiling the game code (a few minutes)')
     recomp = work / 'recomp'
-    generate_code(work / 'default.xex', recomp, log)
+    if 'recomp' in progress and (recomp / 'diagnostic').is_dir():
+        percent(100)
+    else:
+        progress.forget('recomp', 'locals')
+        shutil.rmtree(recomp, ignore_errors=True)
+        generate_code(work / 'default.xex', recomp, log)
+        progress.finish('recomp')
 
     step(5, 'Optimising the game code')
     locals_dir = work / 'register-locals'
-    run([sys.executable, HERE / 'scripts/frr/register_locals.py', '--classes', 'ctr,xer,cr,nonargument,nonvolatile',
-         '--loop-heads', '--image', recomp / 'image/image.bin', '--report', work / 'register-locals.json',
-         recomp / 'diagnostic', locals_dir], log)
+    if 'locals' in progress and locals_dir.is_dir():
+        percent(100)
+    else:
+        # New code to compile: what was compiled from the old is no use.
+        shutil.rmtree(locals_dir, ignore_errors=True)
+        shutil.rmtree(work / 'obj', ignore_errors=True)
+        run([sys.executable, HERE / 'scripts/frr/register_locals.py', '--classes', 'ctr,xer,cr,nonargument,nonvolatile',
+             '--loop-heads', '--image', recomp / 'image/image.bin', '--report', work / 'register-locals.json',
+             recomp / 'diagnostic', locals_dir], log)
+        progress.finish('locals')
 
     step(6, 'Compiling for the PS5 (the longest step)')
     diag = recomp / 'diagnostic'

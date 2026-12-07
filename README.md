@@ -71,8 +71,8 @@ Eater's shield can be hidden while Super. Mods are off online.
 
 ## Known limits
 
-- **Online play and multiplayer have not been tested at all** on the PS5:
-  neither online races nor local split-screen. They may not work.
+- **Online play does not work** on the PS5. Local split-screen multiplayer
+  works.
 - The first races can hitch briefly while graphics pipelines are prepared.
 - The pre-race Kinect warm-up still plays.
 
@@ -83,6 +83,7 @@ Eater's shield can be hidden while Super. Mods are off online.
   when the game starts; your own title icon, background and logo, cropped
   in the builder; a stopped build carries on where it left off; new title
   icon (by HopeZEXAL) and the title is named Sonic Free Riders on the console.
+  Tested: local split-screen works; online play does not.
 - **1.0.0**: first release.
 
 ## Reporting problems

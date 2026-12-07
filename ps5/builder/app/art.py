@@ -1,6 +1,10 @@
 """The title's pictures: the player's own image, cropped, for the icon and the
 background the PS5 shows for the title.
 
+The PS5 shows a title's background from sce_sys/pic0.dds and pic1.dds:
+3840 x 2160, BC7 compressed, in a DX10 DDS file (as the Crash Bandicoot:
+The Wrath of Cortex port's title has them). A PNG there is not shown.
+
 The builder ships only its own default pictures. A player who wants another
 picks an image on their PC; the crop window shows it with a frame of the
 picture's shape (square for the icon, 16:9 for the background) that they
@@ -9,7 +13,8 @@ move and resize, and the build cuts that part out and scales it.
 from pathlib import Path
 
 ICON = {'name': 'icon', 'file': 'icon0.png', 'size': (512, 512), 'title': 'Title icon'}
-BACKGROUND = {'name': 'background', 'file': 'pic0.png', 'size': (1920, 1080), 'title': 'Title background'}
+BACKGROUND = {'name': 'background', 'file': 'pic0.dds', 'also': ('pic1.dds',), 'size': (3840, 2160),
+              'title': 'Title background', 'preview': 'background.png'}
 KINDS = (ICON, BACKGROUND)
 IMAGE_TYPES = [('Images', '*.png *.jpg *.jpeg *.webp *.bmp *.gif'), ('All files', '*.*')]
 
@@ -25,16 +30,48 @@ def fit_box(width, height, aspect):
     return [(width - w) // 2, (height - h) // 2, w, h]
 
 
-def render(source, box, size, out):
+def render(source, box, size, out, encoder=None):
     """Cuts box (x, y, w, h in the image's pixels) out of source and saves it
-    as a PNG of size. Used by the build."""
+    at size: a PNG, or for a .dds a BC7 DDS made with encoder (bc7enc).
+    Used by the build."""
     from PIL import Image, ImageOps
 
+    out = Path(out)
     with Image.open(source) as image:
         image = ImageOps.exif_transpose(image).convert('RGB')
         x, y, w, h = box
         picture = image.crop((x, y, x + w, y + h)).resize(size, Image.LANCZOS)
+    if out.suffix.lower() != '.dds':
         picture.save(out, 'PNG', optimize=True)
+        return
+    png = out.with_suffix('.work.png')
+    picture.save(png, 'PNG')
+    try:
+        bc7_dds(png, out, encoder)
+    finally:
+        png.unlink(missing_ok=True)
+
+
+def bc7_dds(png, out, encoder):
+    """png as a BC7 DDS, with the header the PS5's own backgrounds have."""
+    import subprocess
+    import os
+
+    flags = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+    result = subprocess.run([str(encoder), '-g', str(png), str(out)], capture_output=True, text=True, **flags)
+    if result.returncode != 0 or not Path(out).is_file():
+        raise RuntimeError(f'bc7enc failed: {result.stdout[-400:]}{result.stderr[-400:]}')
+    with open(out, 'r+b') as dds:
+        header = bytearray(dds.read(148))
+        if header[:4] != b'DDS ' or header[84:88] != b'DX10':
+            raise RuntimeError('bc7enc wrote an unexpected file')
+        flags_word = int.from_bytes(header[8:12], 'little') | 0x20000  # DDSD_MIPMAPCOUNT
+        header[8:12] = flags_word.to_bytes(4, 'little')
+        header[24:28] = (1).to_bytes(4, 'little')    # depth
+        header[28:32] = (1).to_bytes(4, 'little')    # one mip level
+        header[144:148] = (1).to_bytes(4, 'little')  # alpha mode: straight
+        dds.seek(0)
+        dds.write(header)
 
 
 def crop_window(parent, source, kind, box=None, colours=None):
@@ -185,4 +222,8 @@ def thumbnail(source, box, kind, height=54):
 
 
 def default_picture(here, kind):
+    """A picture of the builder's own (the background's DDS can't be shown in
+    the window, so it has a PNG copy beside the title)."""
+    if 'preview' in kind:
+        return Path(here) / 'title' / kind['preview']
     return Path(here) / 'title' / 'PPSA48220' / 'sce_sys' / kind['file']

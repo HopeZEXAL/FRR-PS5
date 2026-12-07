@@ -55,6 +55,7 @@ The builder (Windows) also uses
 LLVM / Clang (the LLVM project) ........... Apache 2.0 with LLVM exception
 Python (Python Software Foundation) ....... PSF licence
 Pillow (Jeffrey A. Clark and contributors) . MIT-CMU licence (builder: title pictures)
+bc7enc (Richard Geldreich, Jr.) ............. MIT / public domain (builder: title background)
 DirectX Shader Compiler (Microsoft), as packaged by renderbag/dxc-bin:
   University of Illinois/NCSA licence
 llvm-mingw (Martin Storsjö): the toolchain the builder's programs are made with

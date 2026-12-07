@@ -281,7 +281,10 @@ def title_pictures(args, title, log):
             with Image.open(source) as image:
                 width, height = ImageOps.exif_transpose(image).size
             box = [int(v) for v in crop.split(',')] if crop else art.fit_box(width, height, kind['size'][0] / kind['size'][1])
-            art.render(source, box, kind['size'], title / 'sce_sys' / kind['file'])
+            out = title / 'sce_sys' / kind['file']
+            art.render(source, box, kind['size'], out, tool('bc7enc') if out.suffix == '.dds' else None)
+            for copy in kind.get('also', ()):
+                shutil.copyfile(out, title / 'sce_sys' / copy)
             with open(log, 'a', encoding='utf-8') as out:
                 out.write(f'{kind["title"]}: {source} {box}\n')
         except Exception as error:

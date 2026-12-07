@@ -48,7 +48,7 @@ link "${weak_zero[@]}"
 app="$work/dist/$title_id"
 rm -rf -- "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
 "$tool" self --sign --in "$work/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
-cp "$param" "$app/sce_sys/param.json"; cp "$here/icon0.png" "$app/sce_sys/icon0.png"; cp "$here/pic0.png" "$app/sce_sys/pic0.png"
+cp "$param" "$app/sce_sys/param.json"; cp "$here/icon0.png" "$app/sce_sys/icon0.png"; cp "$here/pic0.dds" "$app/sce_sys/pic0.dds"; cp "$here/pic1.dds" "$app/sce_sys/pic1.dds"
 cp "$vk/runtime/libc.prx" "$app/sce_module/libc.prx"
 # The overlays' font (the achievement list, its toasts): DejaVu Sans, under its
 # own free licence (fonts/LICENSE), since the console has no fonts to borrow.

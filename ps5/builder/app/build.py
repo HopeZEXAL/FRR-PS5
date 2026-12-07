@@ -268,6 +268,26 @@ def link_title(objects, work, log):
     return eboot_elf
 
 
+def title_pictures(args, title, log):
+    """The player's own icon and background, if they chose any (art.py)."""
+    import art
+    for kind in art.KINDS:
+        source = getattr(args, kind['name'])
+        if not source:
+            continue
+        crop = getattr(args, kind['name'] + '_crop')
+        try:
+            from PIL import Image, ImageOps
+            with Image.open(source) as image:
+                width, height = ImageOps.exif_transpose(image).size
+            box = [int(v) for v in crop.split(',')] if crop else art.fit_box(width, height, kind['size'][0] / kind['size'][1])
+            art.render(source, box, kind['size'], title / 'sce_sys' / kind['file'])
+            with open(log, 'a', encoding='utf-8') as out:
+                out.write(f'{kind["title"]}: {source} {box}\n')
+        except Exception as error:
+            raise SystemExit(f'the {kind["title"].lower()} could not be made from {source}: {error}')
+
+
 def default_jobs():
     """One compiler per processor, as far as memory allows (a compiler of the
     biggest files peaks at about half a gigabyte)."""
@@ -343,6 +363,9 @@ def main():
     parser.add_argument('--keep-work', action='store_true')
     parser.add_argument('--skip-data', action='store_true', help='make the title only')
     parser.add_argument('--fresh', action='store_true', help='start over, even after a build that stopped')
+    for name in ('icon', 'background'):
+        parser.add_argument(f'--{name}', type=Path, help=f'your own image for the title {name}')
+        parser.add_argument(f'--{name}-crop', help='the part of it to use: x,y,width,height in its pixels')
     args = parser.parse_args()
     args.jobs = args.jobs or default_jobs()
     disc, output = args.disc.resolve(), args.output.resolve()
@@ -425,6 +448,7 @@ def main():
     if title.exists():
         shutil.rmtree(title)
     shutil.copytree(HERE / 'title/PPSA48220', title)
+    title_pictures(args, title, log)
     run([tool('ps5-native-tool'), 'self', '--sign', '--in', eboot_elf, '--out', title / 'eboot.bin',
          '--magic', '0x1D3D154F'], log)
     run([tool('ps5-native-tool'), 'self', '--inspect', '--file', title / 'eboot.bin'], log)

@@ -3,6 +3,7 @@
 Pick your Sonic Free Riders (Xbox 360) disc image and a folder, press Build.
 The work is done by build.py (in this folder), run as a program of its own.
 """
+import json
 import os
 from pathlib import Path
 import queue
@@ -13,6 +14,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 HERE = Path(__file__).resolve().parent
+# The choices that are remembered (pictures, and later the console's IP).
+# Kept outside the builder's folder, which a resumed build checks is unchanged.
+SETTINGS = Path.home() / '.frr-ps5-builder.json'
 WINDOWS = os.name == 'nt'
 NAVY, CARD, TEAL, ORANGE, TEXT, SOFT = '#141830', '#1b2142', '#3be0c8', '#ff7a2f', '#ffffff', '#aab2d5'
 
@@ -34,7 +38,7 @@ class App:
         self.lines = queue.Queue()
         root.title('Free Riders Recompiled for PS5 - Builder')
         root.configure(bg=NAVY)
-        root.minsize(640, 460)
+        root.minsize(640, 640)
         style = ttk.Style(root)
         try:
             style.theme_use('clam')
@@ -72,6 +76,32 @@ class App:
         tk.Checkbutton(root, text='Also prepare the game data (frr-ps5 folder)', variable=self.data, bg=NAVY, fg=TEXT,
                        selectcolor=CARD, activebackground=NAVY, activeforeground=TEXT,
                        font=('Segoe UI', 10)).pack(anchor='w', padx=20)
+        # The title's pictures: the builder's own, or the player's image, cropped.
+        self.settings = self.load_settings()
+        self.art = {k: v for k, v in self.settings.get('art', {}).items()
+                    if isinstance(v, dict) and Path(v.get('path', '')).is_file()}
+        pictures = tk.Frame(root, bg=CARD)
+        pictures.pack(fill='x', padx=24, pady=(10, 4))
+        label(pictures, 'Title pictures', 10, SOFT).grid(row=0, column=0, sticky='w', padx=(14, 8), pady=(8, 2))
+        self.picture_rows = {}
+        import art
+        for row, kind in enumerate(art.KINDS, start=1):
+            label(pictures, kind['title'].replace('Title ', '').capitalize(), 10, TEXT).grid(
+                row=row, column=0, sticky='w', padx=(14, 8), pady=6)
+            thumb = tk.Label(pictures, bg=NAVY)
+            thumb.grid(row=row, column=1, sticky='w', pady=6)
+            name = label(pictures, '', 9, SOFT)
+            name.grid(row=row, column=2, sticky='w', padx=10)
+            tk.Button(pictures, text='Choose…', command=lambda k=kind: self.choose_picture(k), bg=NAVY, fg=TEXT,
+                      activebackground=TEAL, relief='flat', padx=10).grid(row=row, column=3, padx=4, pady=6)
+            tk.Button(pictures, text='Crop', command=lambda k=kind: self.crop_picture(k), bg=NAVY, fg=TEXT,
+                      activebackground=TEAL, relief='flat', padx=10).grid(row=row, column=4, padx=4, pady=6)
+            tk.Button(pictures, text='Default', command=lambda k=kind: self.default_picture(k), bg=NAVY, fg=TEXT,
+                      activebackground=TEAL, relief='flat', padx=10).grid(row=row, column=5, padx=(4, 14), pady=6)
+            self.picture_rows[kind['name']] = (thumb, name)
+            self.show_picture(kind)
+        pictures.columnconfigure(2, weight=1)
+
         self.fresh = tk.BooleanVar(value=False)
         tk.Checkbutton(root, text='Start over (ignore an unfinished build in the output folder)', variable=self.fresh,
                        bg=NAVY, fg=TEXT, selectcolor=CARD, activebackground=NAVY, activeforeground=TEXT,
@@ -89,6 +119,67 @@ class App:
         self.note.pack(fill='x', padx=24)
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(100, self.poll)
+
+    # ---- remembered choices ----
+    def load_settings(self):
+        try:
+            return json.loads(SETTINGS.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+
+    def save_settings(self):
+        self.settings['art'] = self.art
+        try:
+            SETTINGS.write_text(json.dumps(self.settings, indent=1), encoding='utf-8')
+        except OSError:
+            pass
+
+    # ---- the title's pictures ----
+    def show_picture(self, kind):
+        import art
+        thumb, name = self.picture_rows[kind['name']]
+        chosen = self.art.get(kind['name'])
+        source = chosen['path'] if chosen else art.default_picture(HERE, kind)
+        picture = art.thumbnail(source, chosen and chosen.get('box'), kind)
+        thumb.photo = picture
+        thumb.configure(image=picture or '', text='' if picture else '(none)', fg=SOFT)
+        name.configure(text=Path(chosen['path']).name if chosen else 'The builder\'s own')
+
+    def choose_picture(self, kind):
+        import art
+        path = filedialog.askopenfilename(title=f'An image for the {kind["title"].lower()}', filetypes=art.IMAGE_TYPES)
+        if not path:
+            return
+        try:
+            box = art.crop_window(self.root, path, kind, colours=(NAVY, TEXT, SOFT, ORANGE, CARD))
+        except Exception as error:
+            messagebox.showerror('Builder', f'That image could not be opened:\n\n{error}')
+            return
+        if box:
+            self.art[kind['name']] = {'path': path, 'box': box}
+            self.save_settings()
+            self.show_picture(kind)
+
+    def crop_picture(self, kind):
+        import art
+        chosen = self.art.get(kind['name'])
+        if not chosen:
+            messagebox.showinfo('Builder', f'Choose an image for the {kind["title"].lower()} first.')
+            return
+        try:
+            box = art.crop_window(self.root, chosen['path'], kind, chosen.get('box'), (NAVY, TEXT, SOFT, ORANGE, CARD))
+        except Exception as error:
+            messagebox.showerror('Builder', f'That image could not be opened:\n\n{error}')
+            return
+        if box:
+            chosen['box'] = box
+            self.save_settings()
+            self.show_picture(kind)
+
+    def default_picture(self, kind):
+        self.art.pop(kind['name'], None)
+        self.save_settings()
+        self.show_picture(kind)
 
     def pick_disc(self):
         path = filedialog.askopenfilename(title='Your Sonic Free Riders disc image',
@@ -114,6 +205,8 @@ class App:
             args.append('--skip-data')
         if self.fresh.get():
             args.append('--fresh')
+        for name, chosen in self.art.items():
+            args += [f'--{name}', chosen['path'], f'--{name}-crop', ','.join(str(int(v)) for v in chosen['box'])]
         flags = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
         self.process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                         creationflags=flags, cwd=str(HERE))

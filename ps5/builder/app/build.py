@@ -280,6 +280,14 @@ def title_pictures(args, title, log):
             from PIL import Image, ImageOps
             with Image.open(source) as image:
                 width, height = ImageOps.exif_transpose(image).size
+            if kind.get('free'):
+                box = [int(v) for v in crop.split(',')] if crop else [0, 0, width, height]
+                place = [int(v) for v in args.logo_place.split(',')] if args.logo_place else None
+                art.render_logo(source, box, place, title / 'sce_sys' / kind['file'], tool('bc7enc'),
+                                title / 'sce_sys' / kind['png'])
+                with open(log, 'a', encoding='utf-8') as out:
+                    out.write(f'{kind["title"]}: {source} {box} at {place or "the default place"}\n')
+                continue
             box = [int(v) for v in crop.split(',')] if crop else art.fit_box(width, height, kind['size'][0] / kind['size'][1])
             out = title / 'sce_sys' / kind['file']
             art.render(source, box, kind['size'], out, tool('bc7enc') if out.suffix == '.dds' else None)
@@ -366,9 +374,10 @@ def main():
     parser.add_argument('--keep-work', action='store_true')
     parser.add_argument('--skip-data', action='store_true', help='make the title only')
     parser.add_argument('--fresh', action='store_true', help='start over, even after a build that stopped')
-    for name in ('icon', 'background'):
+    for name in ('icon', 'background', 'logo'):
         parser.add_argument(f'--{name}', type=Path, help=f'your own image for the title {name}')
         parser.add_argument(f'--{name}-crop', help='the part of it to use: x,y,width,height in its pixels')
+    parser.add_argument('--logo-place', help='where the logo goes: x,y,width on the 3840x2160 start screen')
     args = parser.parse_args()
     args.jobs = args.jobs or default_jobs()
     disc, output = args.disc.resolve(), args.output.resolve()

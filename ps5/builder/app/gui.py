@@ -38,7 +38,7 @@ class App:
         self.lines = queue.Queue()
         root.title('Free Riders Recompiled for PS5 - Builder')
         root.configure(bg=NAVY)
-        root.minsize(640, 640)
+        root.minsize(640, 700)
         style = ttk.Style(root)
         try:
             style.theme_use('clam')
@@ -96,7 +96,8 @@ class App:
                       activebackground=TEAL, relief='flat', padx=10).grid(row=row, column=3, padx=4, pady=6)
             tk.Button(pictures, text='Crop', command=lambda k=kind: self.crop_picture(k), bg=NAVY, fg=TEXT,
                       activebackground=TEAL, relief='flat', padx=10).grid(row=row, column=4, padx=4, pady=6)
-            tk.Button(pictures, text='Default', command=lambda k=kind: self.default_picture(k), bg=NAVY, fg=TEXT,
+            tk.Button(pictures, text='None' if kind.get('free') else 'Default',
+                      command=lambda k=kind: self.default_picture(k), bg=NAVY, fg=TEXT,
                       activebackground=TEAL, relief='flat', padx=10).grid(row=row, column=5, padx=(4, 14), pady=6)
             self.picture_rows[kind['name']] = (thumb, name)
             self.show_picture(kind)
@@ -139,8 +140,13 @@ class App:
         import art
         thumb, name = self.picture_rows[kind['name']]
         chosen = self.art.get(kind['name'])
+        if not chosen and kind.get('free'):
+            thumb.photo = None
+            thumb.configure(image='', text='  none  ', fg=SOFT)
+            name.configure(text='No logo')
+            return
         source = chosen['path'] if chosen else art.default_picture(HERE, kind)
-        picture = art.thumbnail(source, chosen and chosen.get('box'), kind)
+        picture = art.thumbnail(source, chosen and chosen.get('box'), kind, place=chosen and chosen.get('place'))
         thumb.photo = picture
         thumb.configure(image=picture or '', text='' if picture else '(none)', fg=SOFT)
         name.configure(text=Path(chosen['path']).name if chosen else 'The builder\'s own')
@@ -156,9 +162,23 @@ class App:
             messagebox.showerror('Builder', f'That image could not be opened:\n\n{error}')
             return
         if box:
-            self.art[kind['name']] = {'path': path, 'box': box}
+            chosen = {'path': path, 'box': box}
+            if kind.get('free'):
+                place = self.place_logo(path, box, None)
+                if not place:
+                    return
+                chosen['place'] = place
+            self.art[kind['name']] = chosen
             self.save_settings()
             self.show_picture(kind)
+
+    def place_logo(self, path, box, place):
+        """The logo's place on the start screen, over the background chosen."""
+        import art
+        background = self.art.get('background')
+        backdrop = (art.backdrop_image(background['path'], background.get('box')) if background else
+                    art.backdrop_image(art.default_picture(HERE, art.BACKGROUND), None))
+        return art.place_window(self.root, path, box, place, backdrop, (NAVY, TEXT, SOFT, ORANGE, CARD))
 
     def crop_picture(self, kind):
         import art
@@ -172,6 +192,11 @@ class App:
             messagebox.showerror('Builder', f'That image could not be opened:\n\n{error}')
             return
         if box:
+            if kind.get('free'):
+                place = self.place_logo(chosen['path'], box, chosen.get('place') if box == chosen.get('box') else None)
+                if not place:
+                    return
+                chosen['place'] = place
             chosen['box'] = box
             self.save_settings()
             self.show_picture(kind)
@@ -207,6 +232,8 @@ class App:
             args.append('--fresh')
         for name, chosen in self.art.items():
             args += [f'--{name}', chosen['path'], f'--{name}-crop', ','.join(str(int(v)) for v in chosen['box'])]
+            if chosen.get('place'):
+                args += [f'--{name}-place', ','.join(str(int(v)) for v in chosen['place'])]
         flags = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
         self.process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                         creationflags=flags, cwd=str(HERE))

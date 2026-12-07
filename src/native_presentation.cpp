@@ -1,4 +1,7 @@
 #include "avatar_transform.h"
+#ifdef __PROSPERO__
+extern "C" int sceSystemServiceHideSplashScreen(void);  // libSceSystemService
+#endif
 #include "avatar_notice.h"
 #include "native_presentation.h"
 #include "render_scale.h"
@@ -2855,6 +2858,17 @@ void NativePresentation::present(uint32_t area_width, uint32_t area_height, floa
     } else {
         impl_->present_failures = 0;
         impl_->suboptimal_kept = false;
+#ifdef __PROSPERO__
+        // The console shows the title's startup pictures (sce_sys/pic1, with
+        // pic2 over it) until the title says it is ready; without this they
+        // stay over the game. Once, after the first frame is on screen.
+        static bool splash_hidden = false;
+        if (!splash_hidden) {
+            splash_hidden = true;
+            const int result = sceSystemServiceHideSplashScreen();
+            std::cerr << "PS5_SPLASH hidden result=" << result << '\n';
+        }
+#endif
     }
     if (!impl_->shown) impl_->show_window();
     // A window of another size settled: the frame's targets follow it.

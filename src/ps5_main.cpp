@@ -152,7 +152,7 @@ private:
         if (verbose) return true;
         static const char* const prefixes[] = {"PS5_", "GAME_", "OVERLAY_", "LOG_", "CRASH", "PRESENT_STALL",
                                                "NATIVE_GRAPHICS", "NATIVE_PRESENTATION", "NATIVE_DEVICE",
-                                               "ACHIEVEMENT", "Free Riders", "Diagnostic"};
+                                               "ACHIEVEMENT", "NATIVE_CONTENT_SAVED", "Free Riders", "Diagnostic"};
         for (const char* prefix : prefixes)
             if (text.compare(0, std::strlen(prefix), prefix) == 0) return true;
         if (text.find("missing_from_pack") != std::string::npos) return true;

@@ -32,10 +32,21 @@ game runs on its code. Its own README is in [README.FRR.md](README.FRR.md).
 3. Pick your `.iso` and an output folder and press **Build**. It takes about
    15 to 30 minutes: it checks the disc, prepares the game data, translates
    the game's shaders, recompiles the game code and makes the title.
+   If a build stops, press **Build** again: it carries on from where it
+   stopped (tick *Start over* for a clean build).
 4. Copy the two folders it makes to the console:
    - `PPSA48220` → install it as a homebrew title (e.g. `/data/homebrew/`).
    - `frr-ps5` → `/data/frr-ps5`.
-5. Start the game.
+5. Start the game. It shows as **Sonic Free Riders** on the home screen.
+
+### Title pictures (optional)
+
+Under *Title pictures* the builder can use your own images for the title's
+**icon**, **background** and **logo** (shown over the background while the
+game starts). *Choose…* an image, crop it in the window that opens (and for
+the logo, place it on the background), or go back to the builder's own with
+*Default* / *None*. Your choices are remembered. On the console they become
+`icon0.png`, `pic0.dds`/`pic1.dds` and `pic2.dds` (3840 x 2160, BC7).
 
 If the game files or `shaders.pack` are missing, the game says so on screen
 instead of starting. Copy the builder's whole `frr-ps5` folder again.
@@ -64,6 +75,15 @@ Eater's shield can be hidden while Super. Mods are off online.
   neither online races nor local split-screen. They may not work.
 - The first races can hitch briefly while graphics pipelines are prepared.
 - The pre-race Kinect warm-up still plays.
+
+## Changes
+
+- **1.0.1**: achievement unlocks and saves are written straight to disk, so a
+  crash right after no longer loses them; the startup pictures now clear
+  when the game starts; your own title icon, background and logo, cropped
+  in the builder; a stopped build carries on where it left off; new title
+  icon (by HopeZEXAL) and the title is named Sonic Free Riders on the console.
+- **1.0.0**: first release.
 
 ## Reporting problems
 

@@ -16,10 +16,17 @@ copied from your disc.
      PPSA48220   install it as a homebrew title (e.g. copy it to
                  /data/homebrew/ on the console for ShadowMountPlus)
      frr-ps5     copy it to /data/frr-ps5 on the console
-   Then start the game. In the game, L3 + R3 opens the Recompiled menu.
+   Then start the game ("Sonic Free Riders" on the home screen). In the
+   game, L3 + R3 opens the Recompiled menu.
+
+Title pictures (optional): the builder can use your own images for the
+title's icon, background and logo. Press Choose..., crop the image (for the
+logo, also place it on the background), or press Default / None to use the
+builder's own. Your choices are remembered for the next build.
 
 If a build stops, frr-build.log in the output folder says why; attach it
-when reporting a problem.
+when reporting a problem. Press Build again to carry on from where it
+stopped, or tick "Start over" for a clean build.
 
 Only the Xbox 360 release of Sonic Free Riders is supported (the builder
 checks your disc's default.xex).
